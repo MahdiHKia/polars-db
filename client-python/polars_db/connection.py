@@ -16,12 +16,13 @@ from typing import Any
 
 import polars as pl
 
-from polars_db.frame import RemoteLazyFrame
+from polars_db.frame import NativeLazyFrame, RemoteLazyFrame
 from polars_db.protocol import (
     TAG_DROP,
     TAG_ERR,
     TAG_GET,
     TAG_LIST,
+    TAG_NATIVE_QUERY,
     TAG_OK,
     TAG_QUERY,
     TAG_SET,
@@ -29,6 +30,7 @@ from polars_db.protocol import (
     encode_drop,
     encode_get,
     encode_list,
+    encode_native_query,
     encode_query,
     encode_set,
 )
@@ -137,7 +139,10 @@ class Connection:
         self._exchange(TAG_DROP, encode_drop(name))
 
     def frame(self, name: str) -> RemoteLazyFrame:
-        """Return a lazy query proxy for the named remote frame.
+        """Return a Phase 1 lazy query proxy for the named remote frame.
+
+        Expressions are built with ``polars_db.col()`` rather than
+        ``polars.col()``.  Use :meth:`native_frame` for full Polars Expr support.
 
         Args:
             name: Key of the frame to query.
@@ -149,9 +154,32 @@ class Connection:
         """
         return RemoteLazyFrame(self, name)
 
+    def native_frame(self, name: str) -> NativeLazyFrame:
+        """Return a Phase 2 lazy query proxy that accepts native ``polars.Expr``.
+
+        Supports the **full** Polars expression API: window functions,
+        ``with_columns``, complex aggregations, and anything else the installed
+        Polars version understands.  Expressions are serialised via
+        ``expr.meta.serialize(format="json")`` and sent using
+        ``TAG_NATIVE_QUERY`` (0x06).
+
+        Args:
+            name: Key of the frame to query.
+
+        Returns:
+            A :class:`~polars_db.frame.NativeLazyFrame` you can chain
+            Polars-native operations on.  Call ``.collect()`` to execute.
+        """
+        return NativeLazyFrame(self, name)
+
     def _query(self, name: str, plan: dict[str, Any]) -> pl.DataFrame:
         """Internal: send a QUERY command and decode the response."""
         payload = self._exchange(TAG_QUERY, encode_query(name, plan))
+        return bytes_to_ipc(payload)
+
+    def _native_query(self, name: str, plan: dict[str, Any]) -> pl.DataFrame:
+        """Internal: send a NATIVE_QUERY command and decode the response."""
+        payload = self._exchange(TAG_NATIVE_QUERY, encode_native_query(name, plan))
         return bytes_to_ipc(payload)
 
     # ── Context manager ───────────────────────────────────────────────────────

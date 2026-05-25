@@ -5,9 +5,10 @@ use crate::error::DbError;
 // ── Message type tags ────────────────────────────────────────────────────────
 pub const TAG_SET: u8 = 0x01;
 pub const TAG_GET: u8 = 0x02;
-pub const TAG_QUERY: u8 = 0x03;
+pub const TAG_QUERY: u8 = 0x03;       // Phase 1: JSON expression-tree query
 pub const TAG_LIST: u8 = 0x04;
 pub const TAG_DROP: u8 = 0x05;
+pub const TAG_NATIVE_QUERY: u8 = 0x06; // Phase 2: native Polars Expr JSON query
 pub const TAG_OK: u8 = 0x10;
 pub const TAG_ERR: u8 = 0x11;
 

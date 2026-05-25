@@ -9,8 +9,8 @@ use tracing::{error, info, warn};
 use crate::engine;
 use crate::error::DbError;
 use crate::protocol::{
-    decode_name, read_message, write_message, TAG_DROP, TAG_ERR, TAG_GET, TAG_LIST, TAG_OK,
-    TAG_QUERY, TAG_SET,
+    decode_name, read_message, write_message, TAG_DROP, TAG_ERR, TAG_GET, TAG_LIST,
+    TAG_NATIVE_QUERY, TAG_OK, TAG_QUERY, TAG_SET,
 };
 use crate::store::Store;
 
@@ -73,6 +73,7 @@ async fn dispatch(store: &Store, tag: u8, payload: &[u8]) -> Result<Vec<u8>, DbE
         TAG_SET => cmd_set(store, payload).await,
         TAG_GET => cmd_get(store, payload).await,
         TAG_QUERY => cmd_query(store, payload).await,
+        TAG_NATIVE_QUERY => cmd_native_query(store, payload).await,
         TAG_LIST => cmd_list(store).await,
         TAG_DROP => cmd_drop(store, payload).await,
         other => Err(DbError::InvalidMessage(format!("unknown tag: 0x{other:02x}"))),
@@ -106,6 +107,17 @@ async fn cmd_query(store: &Store, payload: &[u8]) -> Result<Vec<u8>, DbError> {
     let plan: serde_json::Value = serde_json::from_slice(plan_bytes)?;
     let df = store.get(name).await?;
     let result = engine::execute(df, &plan)?;
+    encode_ipc(&result)
+}
+
+// ── NATIVE_QUERY ──────────────────────────────────────────────────────────────
+
+async fn cmd_native_query(store: &Store, payload: &[u8]) -> Result<Vec<u8>, DbError> {
+    let (name, plan_bytes) = decode_name(payload)?;
+    info!("NATIVE_QUERY {name}");
+    let plan: serde_json::Value = serde_json::from_slice(plan_bytes)?;
+    let df = store.get(name).await?;
+    let result = engine::execute_native(df, &plan)?;
     encode_ipc(&result)
 }
 

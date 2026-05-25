@@ -19,9 +19,10 @@ import polars as pl
 # ── Message type tags ────────────────────────────────────────────────────────
 TAG_SET: int = 0x01
 TAG_GET: int = 0x02
-TAG_QUERY: int = 0x03
+TAG_QUERY: int = 0x03          # Phase 1: JSON expression-tree query
 TAG_LIST: int = 0x04
 TAG_DROP: int = 0x05
+TAG_NATIVE_QUERY: int = 0x06   # Phase 2: native Polars Expr JSON query
 TAG_OK: int = 0x10
 TAG_ERR: int = 0x11
 
@@ -74,3 +75,13 @@ def encode_list() -> bytes:
 def encode_drop(name: str) -> bytes:
     """Build the payload for a DROP command."""
     return encode_name(name)
+
+
+def encode_native_query(name: str, plan: dict) -> bytes:  # type: ignore[type-arg]
+    """Build the payload for a NATIVE_QUERY command (Phase 2).
+
+    The plan contains native Polars ``Expr`` JSON from
+    ``expr.meta.serialize(format="json")``.
+    """
+    plan_bytes = json.dumps(plan).encode("utf-8")
+    return encode_name(name) + plan_bytes

@@ -1,19 +1,27 @@
 """polars-db Python client.
 
-Example::
+Two query APIs are provided:
+
+**Phase 1** — custom expression builders (``polars_db.col``):
 
     import polars_db
     from polars_db import col
-    import polars as pl
 
     db = polars_db.connect("localhost:7687")
-
-    df = pl.DataFrame({"name": ["Alice", "Bob"], "age": [31, 24]})
-    db.set("users", df)
-
     result = (
         db.frame("users")
           .filter(col("age") > 25)
+          .collect()
+    )
+
+**Phase 2** — native Polars Expr (``db.native_frame``):
+
+    import polars as pl
+
+    result = (
+        db.native_frame("users")
+          .filter(pl.col("age") > 25)
+          .with_columns([pl.col("age") * 2 .alias("age2")])
           .collect()
     )
 
@@ -24,7 +32,16 @@ Example::
 from __future__ import annotations
 
 from polars_db.connection import Connection
-from polars_db.frame import AggExpr, Expr, FilterExpr, GroupByFrame, RemoteLazyFrame, col
+from polars_db.frame import (
+    AggExpr,
+    Expr,
+    FilterExpr,
+    GroupByFrame,
+    NativeGroupByFrame,
+    NativeLazyFrame,
+    RemoteLazyFrame,
+    col,
+)
 
 __all__ = [
     "connect",
@@ -35,6 +52,8 @@ __all__ = [
     "AggExpr",
     "GroupByFrame",
     "RemoteLazyFrame",
+    "NativeLazyFrame",
+    "NativeGroupByFrame",
 ]
 
 

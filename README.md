@@ -52,9 +52,9 @@ result = (
 - [x] Basic error handling and propagation client ↔ server
 
 ### Phase 2 — Polars parity (current)
-- [ ] Full native `Expr` serialization via `expr.meta.serialize()` — full Polars feature parity
-- [ ] `with_columns` support via native expr path
-- [ ] Window functions and rolling aggregations via native expr path
+- [x] Full native `Expr` serialization via `expr.meta.serialize()` — full Polars feature parity
+- [x] `with_columns` support via native expr path
+- [ ] Window functions and rolling aggregations via native expr path (needs testing)
 - [ ] Cross-frame joins: `db.frame("orders").join(db.frame("users"), on="user_id")`
 - [ ] Streaming results for large DataFrames (chunked Arrow IPC)
 - [ ] Rust client crate (`polars-db-rs`)
