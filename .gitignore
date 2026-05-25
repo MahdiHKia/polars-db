@@ -1,0 +1,30 @@
+# Rust
+server/target/
+*.pdb
+# Cargo.lock is intentionally tracked (binary crate — exact repros matter)
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+*.cover
+
+# pyenv / local Python version pins (optional — uncomment to ignore)
+# .python-version
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
