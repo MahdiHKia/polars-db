@@ -66,7 +66,7 @@ def db_and_df(server):
             "revenue": [round(rng.uniform(0.0, 1000.0), 4) for _ in range(n)],
         }
     )
-    with polars_db.connect(f"localhost:{port}") as conn:
+    with polars_db.connect(f"localhost:{port}", native=True) as conn:
         conn.set("native_test", df)
         yield conn, df
         # cleanup
@@ -82,7 +82,7 @@ def db_and_df(server):
 def test_native_filter(db_and_df):
     """Native filter with a BinaryExpr."""
     conn, df = db_and_df
-    result = conn.native_frame("native_test").filter(pl.col("age") > 50).collect()
+    result = conn.frame("native_test").filter(pl.col("age") > 50).collect()
     expected = df.filter(pl.col("age") > 50)
     assert result.shape == expected.shape
 
@@ -90,7 +90,7 @@ def test_native_filter(db_and_df):
 def test_native_select(db_and_df):
     """Native select of specific columns."""
     conn, df = db_and_df
-    result = conn.native_frame("native_test").select([pl.col("id"), pl.col("age")]).collect()
+    result = conn.frame("native_test").select([pl.col("id"), pl.col("age")]).collect()
     assert result.columns == ["id", "age"]
     assert result.height == df.height
 
@@ -99,7 +99,7 @@ def test_native_with_columns(db_and_df):
     """Native with_columns: add a computed column."""
     conn, df = db_and_df
     result = (
-        conn.native_frame("native_test")
+        conn.frame("native_test")
         .with_columns([(pl.col("revenue") * 2).alias("revenue_2x")])
         .select([pl.col("id"), pl.col("revenue"), pl.col("revenue_2x")])
         .collect()
@@ -114,7 +114,7 @@ def test_native_group_by_sum(db_and_df):
     """Native group_by + sum aggregation."""
     conn, df = db_and_df
     result = (
-        conn.native_frame("native_test")
+        conn.frame("native_test")
         .group_by(["country"])
         .agg([pl.col("revenue").sum()])
         .collect()
@@ -133,7 +133,7 @@ def test_native_sort(db_and_df):
     """Native sort in descending order."""
     conn, df = db_and_df
     result = (
-        conn.native_frame("native_test").sort(["age"], descending=[True]).limit(100).collect()
+        conn.frame("native_test").sort(["age"], descending=[True]).limit(100).collect()
     )
     ages = result["age"].to_list()
     assert all(ages[i] >= ages[i + 1] for i in range(len(ages) - 1)), "not sorted descending"
@@ -142,7 +142,7 @@ def test_native_sort(db_and_df):
 def test_native_limit(db_and_df):
     """Native limit."""
     conn, df = db_and_df
-    result = conn.native_frame("native_test").limit(42).collect()
+    result = conn.frame("native_test").limit(42).collect()
     assert result.height == 42
 
 
@@ -150,7 +150,7 @@ def test_native_chained(db_and_df):
     """Full chain: filter → with_columns → group_by → sort → limit."""
     conn, df = db_and_df
     result = (
-        conn.native_frame("native_test")
+        conn.frame("native_test")
         .filter(pl.col("age") > 30)
         .with_columns([(pl.col("revenue") * 1.1).alias("rev_adj")])
         .group_by(["country"])
@@ -184,7 +184,7 @@ def test_native_no_dummy_columns(db_and_df):
     """Dummy columns added by the group_by workaround must not leak into results."""
     conn, _df = db_and_df
     result = (
-        conn.native_frame("native_test")
+        conn.frame("native_test")
         .group_by(["country"])
         .agg([pl.col("revenue").sum()])
         .collect()

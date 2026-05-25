@@ -45,9 +45,13 @@ class Connection:
 
         with polars_db.connect("localhost:7687") as db:
             db.set("orders", df)
+
+        # Use native Polars Expr API (Phase 2):
+        with polars_db.connect("localhost:7687", native=True) as db:
+            db.frame("orders").filter(pl.col("status") == "shipped").collect()
     """
 
-    def __init__(self, host: str, port: int) -> None:
+    def __init__(self, host: str, port: int, *, native: bool = False) -> None:
         # Prefer IPv4 to avoid proxy/NAT issues with dual-stack loopback.
         # getaddrinfo returns IPv6 first on many systems; we reorder to try IPv4 first.
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
@@ -66,6 +70,7 @@ class Connection:
             raise last_exc
         # Use a buffered file-like wrapper for easy recv
         self._file = self._sock.makefile("rb")
+        self._native = native
 
     # ── Low-level framing ─────────────────────────────────────────────────────
 
@@ -138,39 +143,28 @@ class Connection:
         """
         self._exchange(TAG_DROP, encode_drop(name))
 
-    def frame(self, name: str) -> RemoteLazyFrame:
-        """Return a Phase 1 lazy query proxy for the named remote frame.
+    def frame(self, name: str) -> RemoteLazyFrame | NativeLazyFrame:
+        """Return a lazy query proxy for the named remote frame.
 
-        Expressions are built with ``polars_db.col()`` rather than
-        ``polars.col()``.  Use :meth:`native_frame` for full Polars Expr support.
+        The proxy type depends on how the connection was created:
+
+        * ``polars_db.connect(addr)`` (default) — returns a
+          :class:`~polars_db.frame.RemoteLazyFrame` whose expressions are built
+          with ``polars_db.col()`` (Phase 1 JSON expression tree).
+        * ``polars_db.connect(addr, native=True)`` — returns a
+          :class:`~polars_db.frame.NativeLazyFrame` that accepts native
+          ``polars.Expr`` objects and supports the full Polars API (Phase 2).
 
         Args:
             name: Key of the frame to query.
 
         Returns:
-            A :class:`~polars_db.frame.RemoteLazyFrame` you can chain
-            ``.filter()``, ``.select()``, etc. on.  Call ``.collect()``
-            to execute the query and get back a Polars DataFrame.
+            A lazy frame proxy you can chain ``.filter()``, ``.select()``,
+            etc. on.  Call ``.collect()`` to execute and get a Polars DataFrame.
         """
+        if self._native:
+            return NativeLazyFrame(self, name)
         return RemoteLazyFrame(self, name)
-
-    def native_frame(self, name: str) -> NativeLazyFrame:
-        """Return a Phase 2 lazy query proxy that accepts native ``polars.Expr``.
-
-        Supports the **full** Polars expression API: window functions,
-        ``with_columns``, complex aggregations, and anything else the installed
-        Polars version understands.  Expressions are serialised via
-        ``expr.meta.serialize(format="json")`` and sent using
-        ``TAG_NATIVE_QUERY`` (0x06).
-
-        Args:
-            name: Key of the frame to query.
-
-        Returns:
-            A :class:`~polars_db.frame.NativeLazyFrame` you can chain
-            Polars-native operations on.  Call ``.collect()`` to execute.
-        """
-        return NativeLazyFrame(self, name)
 
     def _query(self, name: str, plan: dict[str, Any]) -> pl.DataFrame:
         """Internal: send a QUERY command and decode the response."""
