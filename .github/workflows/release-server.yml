@@ -1,0 +1,156 @@
+# Builds the polars-db-server binary for multiple platforms and creates a
+# GitHub Release with the binaries attached as downloadable assets.
+#
+# Trigger: any tag that looks like a version — v0.1.0, v1.2.3, etc.
+#
+# Produced assets:
+#   polars-db-server-linux-x86_64.tar.gz
+#   polars-db-server-linux-aarch64.tar.gz
+#   polars-db-server-macos-x86_64.tar.gz
+#   polars-db-server-macos-aarch64.tar.gz
+#   polars-db-server-windows-x86_64.zip
+
+name: Release server binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write   # needed to create the GitHub Release and upload assets
+
+jobs:
+  build:
+    name: Build — ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # ── Linux x86-64 (native) ────────────────────────────────────────
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            use_cross: false
+            binary: polars-db-server
+            asset_name: polars-db-server-linux-x86_64.tar.gz
+
+          # ── Linux aarch64 (cross-compiled via cross) ─────────────────────
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-latest
+            use_cross: true
+            binary: polars-db-server
+            asset_name: polars-db-server-linux-aarch64.tar.gz
+
+          # ── macOS Intel ──────────────────────────────────────────────────
+          - target: x86_64-apple-darwin
+            os: macos-13          # last Intel runner
+            use_cross: false
+            binary: polars-db-server
+            asset_name: polars-db-server-macos-x86_64.tar.gz
+
+          # ── macOS Apple Silicon ──────────────────────────────────────────
+          - target: aarch64-apple-darwin
+            os: macos-latest      # M-series runner
+            use_cross: false
+            binary: polars-db-server
+            asset_name: polars-db-server-macos-aarch64.tar.gz
+
+          # ── Windows x86-64 ───────────────────────────────────────────────
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            use_cross: false
+            binary: polars-db-server.exe
+            asset_name: polars-db-server-windows-x86_64.zip
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # ── Rust toolchain ────────────────────────────────────────────────────
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      # Cache Cargo registry + build artefacts to speed up repeated runs
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            server/target/
+          key: ${{ runner.os }}-cargo-${{ matrix.target }}-${{ hashFiles('server/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-${{ matrix.target }}-
+
+      # ── cross (Linux aarch64 only) ────────────────────────────────────────
+      - name: Install cross
+        if: matrix.use_cross == true
+        run: cargo install cross --git https://github.com/cross-rs/cross
+
+      # ── Build ─────────────────────────────────────────────────────────────
+      - name: Build (cross)
+        if: matrix.use_cross == true
+        working-directory: server
+        run: cross build --release --target ${{ matrix.target }}
+
+      - name: Build (cargo)
+        if: matrix.use_cross == false
+        working-directory: server
+        run: cargo build --release --target ${{ matrix.target }}
+
+      # ── Package ───────────────────────────────────────────────────────────
+      - name: Package (tar.gz — Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          BINARY="server/target/${{ matrix.target }}/release/${{ matrix.binary }}"
+          tar -czf "${{ matrix.asset_name }}" -C "$(dirname "$BINARY")" "${{ matrix.binary }}"
+
+      - name: Package (zip — Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $binary = "server/target/${{ matrix.target }}/release/${{ matrix.binary }}"
+          Compress-Archive -Path $binary -DestinationPath "${{ matrix.asset_name }}"
+
+      # ── Upload artifact for the release job ───────────────────────────────
+      - name: Upload asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset_name }}
+          path: ${{ matrix.asset_name }}
+          if-no-files-found: error
+
+  # ── Create GitHub Release and attach all binaries ─────────────────────────
+  release:
+    name: Create GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all assets
+        uses: actions/download-artifact@v4
+        with:
+          path: assets/
+          # Each artifact is deposited in its own sub-directory; flatten below.
+          merge-multiple: true
+
+      - name: List downloaded assets
+        run: ls -lh assets/
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          # The tag that triggered this workflow becomes the release name.
+          name: "polars-db ${{ github.ref_name }}"
+          # Auto-generate a changelog from commit messages since the last tag.
+          generate_release_notes: true
+          # Mark pre-releases automatically (tags containing "-rc", "-beta", "-alpha").
+          prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-alpha') }}
+          files: assets/*

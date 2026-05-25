@@ -1,0 +1,78 @@
+# Publishes the polars-db-client Python package to PyPI.
+#
+# Trigger: any tag that looks like a version — v0.1.0, v1.2.3, v2.0.0-rc1, etc.
+#
+# Authentication: uses PyPI Trusted Publishing (OIDC) — no API token needed.
+# One-time setup on PyPI:
+#   1. Go to https://pypi.org/manage/account/publishing/
+#   2. Add a "pending publisher":
+#        PyPI project name : polars-db-client
+#        GitHub owner      : <your-github-username-or-org>
+#        GitHub repo       : polars-db
+#        Workflow filename : publish-python.yml
+#        Environment name  : pypi
+#
+# That's it — no secrets to rotate.
+
+name: Publish Python package
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build distribution
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build dependencies
+        run: pip install hatchling build
+
+      - name: Build wheel and sdist
+        working-directory: client-python
+        run: python -m build --outdir dist/
+
+      - name: Upload built artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: client-python/dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/polars-db-client/
+
+    permissions:
+      # Required for OIDC trusted publishing
+      id-token: write
+
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: dist/
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        # No username/password/token needed — OIDC handles it.
+        # To use a token instead, remove the OIDC permission above and add:
+        #   with:
+        #     password: ${{ secrets.PYPI_TOKEN }}
